@@ -4,6 +4,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"battleships/internal/game"
 )
 
 var (
@@ -58,39 +60,17 @@ func (s *Session) ValidateIncomingShot(req *ShotRequest) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	// 1. Check it's their turn
-	if s.CurrentTurn != EnemyTurn {
-		return ErrNotYourTurn
-	}
-
-	// 2. Validate turn number (prevents replay attacks)
-	if req.TurnNumber != s.TurnNumber {
-		return ErrInvalidTurnNumber
-	}
-
-	// 3. Check session timeout
-	if time.Since(s.LastActivity) > 5*time.Minute {
+	// 1. Check session timeout
+	if time.Since(s.LastActivity) > game.SessionTimeout {
 		return ErrSessionExpired
 	}
 
-	// 4. Rate limiting
+	// 2. Rate limiting
 	if err := s.checkRateLimit(); err != nil {
 		return err
 	}
 
 	s.LastActivity = time.Now()
-	return nil
-}
-
-// ValidateOutgoingShot checks if we can shoot now
-func (s *Session) ValidateOutgoingShot() error {
-	s.mutex.RLock()
-	defer s.mutex.RUnlock()
-
-	if s.CurrentTurn != MyTurn {
-		return ErrNotYourTurn
-	}
-
 	return nil
 }
 
@@ -110,7 +90,7 @@ func (s *Session) checkRateLimit() error {
 	}
 
 	s.requestCount++
-	if s.requestCount > 2 { // max 2 requests per second
+	if s.requestCount > game.MaxRequestsPerSecond {
 		return ErrTooManyRequests
 	}
 

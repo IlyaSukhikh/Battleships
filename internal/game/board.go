@@ -5,8 +5,6 @@ import (
 	"math/rand"
 )
 
-const BoardSize = 10
-
 var Fleet = []int{4, 3, 3, 2, 2, 2, 1, 1, 1, 1}
 
 type Board struct {
@@ -25,9 +23,8 @@ func GenerateRandomBoard() (Board, error) {
 	for _, size := range Fleet {
 
 		attempts := 0
-		const maxAttempts = 100
 		placed := false
-		for attempts < maxAttempts {
+		for attempts < MaxAttempts {
 			attempts++
 			x, y := rand.Intn(BoardSize), rand.Intn(BoardSize)
 			horizontal := rand.Intn(2) == 0
@@ -89,7 +86,7 @@ func (b *Board) PlaceShip(row, col, size int, horizontal bool) error {
 
 func (b *Board) ApplyEnemyShot(point Point) ShotResult {
 
-	if !b.isValidPoint(point) {
+	if !IsValidPoint(point) {
 		return ShotInvalid
 	}
 
@@ -139,11 +136,6 @@ func (b *Board) IsAllSunk() bool {
 	return true
 }
 
-func (b *Board) isValidPoint(point Point) bool {
-	return point.Row >= 0 && point.Row < BoardSize &&
-		point.Col >= 0 && point.Col < BoardSize
-}
-
 func (b *Board) findShipAtPoint(p Point) *Ship {
 	for i := range b.Ships {
 		ship := &b.Ships[i]
@@ -158,23 +150,17 @@ func (b *Board) findShipAtPoint(p Point) *Ship {
 
 func (b *Board) okToPlace(x, y int) bool {
 
-	if x >= BoardSize || y >= BoardSize {
+	if x >= BoardSize || y >= BoardSize || x < 0 || y < 0 {
 		return false
 	}
 
-	shifts := [8][2]int{
-		{-1, -1}, {-1, 0}, {-1, 1},
-		{0, -1} /* point */, {0, 1},
-		{1, -1}, {1, 0}, {1, 1},
-	}
+	for _, shift := range DirectionsAll {
+		newX := x + shift.Row
+		newY := y + shift.Col
 
-	for _, shift := range shifts {
-		newX := x + shift[0]
-		newY := y + shift[1]
+		p := Point{Row: newX, Col: newY}
 
-		p := Point{newY, newX}
-
-		if !b.isValidPoint(p) {
+		if !IsValidPoint(p) {
 			continue
 		}
 

@@ -7,21 +7,21 @@ import (
 	"os"
 )
 
-type App struct {
+type GameRunner struct {
 	game      *game.Game
 	transport *server.HTTPTransport
-	io        *cli.Cli
+	io        *cli.InputReader
 }
 
-func NewApp() *App {
-	return &App{
-		game.NewGame(),
-		server.NewHTTPTransport(),
-		cli.NewInputReader(os.Stdin, os.Stdout),
+func NewApp() *GameRunner {
+	return &GameRunner{
+		game:      game.NewGame(),
+		transport: server.NewHTTPTransport(),
+		io:        cli.NewInputReader(os.Stdin, os.Stdout),
 	}
 }
 
-func (a *App) Run() error {
+func (a *GameRunner) Run() error {
 	for a.game.Phase != game.PhaseGameOver {
 		switch a.game.Phase {
 		case game.PhaseSetup:
@@ -32,8 +32,6 @@ func (a *App) Run() error {
 			a.runMyTurnPhase()
 		case game.PhaseEnemyTurn:
 			a.runEnemyTurnPhase()
-		case game.PhaseGameOver:
-			a.showGameOver()
 		}
 	}
 
@@ -41,7 +39,7 @@ func (a *App) Run() error {
 	return nil
 }
 
-func (app *App) runSetupPhase() {
+func (app *GameRunner) runSetupPhase() {
 	boardBuilder := cli.NewBoardBuilder(app.io)
 	board := boardBuilder.BuildBoard()
 
@@ -51,7 +49,7 @@ func (app *App) runSetupPhase() {
 	}
 }
 
-func (app *App) runConnectingPhase() {
+func (app *GameRunner) runConnectingPhase() {
 
 	isHost, err := app.io.GetInputWithPrompt("Type 1 to host game or 2 to join: ")
 
@@ -70,7 +68,7 @@ func (app *App) runConnectingPhase() {
 	}
 }
 
-func (app *App) joinGame() {
+func (app *GameRunner) joinGame() {
 
 	addr, err := app.io.GetInputWithPrompt("Enter address to connect: ")
 
@@ -87,10 +85,10 @@ func (app *App) joinGame() {
 	}
 
 	app.game.Phase = game.PhaseEnemyTurn
-	app.io.Printf("Sucsessfully connect session: %s with player: %s\n", result.SessionID, result.OpponentID)
+	app.io.Printf("Successfully connected to session: %s with player: %s\n", result.SessionID, result.OpponentID)
 }
 
-func (app *App) hostGame() {
+func (app *GameRunner) hostGame() {
 	addr, err := server.GenerateLocalAdress()
 
 	if err != nil {
@@ -112,7 +110,7 @@ func (app *App) hostGame() {
 	app.game.Phase = game.PhaseMyTurn
 }
 
-func (app *App) runMyTurnPhase() {
+func (app *GameRunner) runMyTurnPhase() {
 
 	renderer := cli.NewRenderer(app.io)
 
@@ -121,7 +119,7 @@ func (app *App) runMyTurnPhase() {
 	point, err := app.io.GetShotCoordinate()
 
 	if err != nil {
-		app.io.Printf("Eror %s", err)
+		app.io.Printf("Error: %s", err)
 		return
 	}
 
@@ -159,7 +157,7 @@ func (app *App) runMyTurnPhase() {
 	}
 }
 
-func (app *App) runEnemyTurnPhase() {
+func (app *GameRunner) runEnemyTurnPhase() {
 
 	app.io.Print("\n⏳ ENEMY TURN - Waiting...\n")
 
@@ -168,7 +166,9 @@ func (app *App) runEnemyTurnPhase() {
 
 		result := app.game.MyBoard.ApplyEnemyShot(shotEvent.Point)
 
-		app.transport.RespondToShot(shotEvent.Response, result)
+		if err := shotEvent.RespondFn(result); err != nil {
+			app.io.Printf("Failed to send response: %s\n", err)
+		}
 
 		switch {
 		case result == game.ShotSunk && app.game.MyBoard.IsAllSunk():
@@ -183,8 +183,7 @@ func (app *App) runEnemyTurnPhase() {
 	}
 }
 
-func (app *App) showGameOver() {
-	app.io.Printf("Game Over! %s\n", app.game.GameOverReason)
+func (app *GameRunner) showGameOver() {
+	app.io.Printf("\n🎮 Game Over! %s\n", app.game.GameOverReason)
 	app.transport.Close()
-	os.Exit(0)
 }

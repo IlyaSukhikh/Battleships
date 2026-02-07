@@ -7,19 +7,19 @@ import (
 	"strings"
 )
 
-type Cli struct {
+type InputReader struct {
 	scanner *bufio.Scanner
 	writer  io.Writer
 }
 
-func NewInputReader(r io.Reader, w io.Writer) *Cli {
-	return &Cli{
+func NewInputReader(r io.Reader, w io.Writer) *InputReader {
+	return &InputReader{
 		scanner: bufio.NewScanner(r),
 		writer:  w,
 	}
 }
 
-func (ir *Cli) GetInputWithPrompt(prompt string) (string, error) {
+func (ir *InputReader) GetInputWithPrompt(prompt string) (string, error) {
 	fmt.Fprint(ir.writer, prompt)
 	if !ir.scanner.Scan() {
 		if err := ir.scanner.Err(); err != nil {
@@ -30,10 +30,10 @@ func (ir *Cli) GetInputWithPrompt(prompt string) (string, error) {
 	return strings.TrimSpace(ir.scanner.Text()), nil
 }
 
-func (ir *Cli) Print(s any) {
+func (ir *InputReader) Print(s any) {
 	fmt.Fprint(ir.writer, s)
 }
 
-func (ir *Cli) Printf(format string, a ...any) {
+func (ir *InputReader) Printf(format string, a ...any) {
 	fmt.Fprintf(ir.writer, format, a...)
 }

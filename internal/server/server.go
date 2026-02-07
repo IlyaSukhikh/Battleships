@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"battleships/internal/game"
 )
 
 func (t *HTTPTransport) Start(addr string) error {
@@ -17,13 +19,19 @@ func (t *HTTPTransport) Start(addr string) error {
 	t.server = &http.Server{
 		Addr:         addr,
 		Handler:      mux,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 15 * time.Second,
+		ReadTimeout:  game.HTTPReadTimeout,
+		WriteTimeout: game.HTTPWriteTimeout,
 	}
 
-	if err := t.server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		return fmt.Errorf("❌ Server error: %v\n", err)
-	}
+	// Run server in background goroutine
+	go func() {
+		if err := t.server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			fmt.Printf("❌ Server error: %v\n", err)
+		}
+	}()
+
+	// Give server a moment to start listening
+	time.Sleep(game.ServerStartupDelay)
 
 	return nil
 }
@@ -52,10 +60,12 @@ func (t *HTTPTransport) handleHandshake(w http.ResponseWriter, r *http.Request) 
 	t.mutex.Lock()
 
 	if t.session != nil {
+		t.mutex.Unlock()
 		http.Error(w, "Game already in progress", http.StatusForbidden)
+		return
 	}
 
-	t.session = NewSession(sessionID, req.PlayerID, "", true)
+	t.session = NewSession(sessionID, req.PlayerID, req.Addr, true)
 	t.mutex.Unlock()
 
 	resp := HandshakeResponse{
@@ -84,10 +94,10 @@ func (t *HTTPTransport) WaitForHandshake() (*HandshakeResult, error) {
 
 	select {
 	case result := <-t.handshakeResult:
-		t.session = NewSession(result.SessionID, result.OpponentID, result.OpponentURL, true)
+		// Session is already created in handleHandshake, just return result
 		return result, nil
 
-	case <-time.After(5 * time.Minute):
+	case <-time.After(game.HandshakeTimeout):
 		return nil, fmt.Errorf("handshake timeout after 5 minutes")
 	}
 }
@@ -121,7 +131,15 @@ func (t *HTTPTransport) handleShot(w http.ResponseWriter, r *http.Request) {
 	shotEvent := ShotEvent{
 		Point:     req.Point,
 		SessionID: req.SessionID,
-		Response:  w,
+		RespondFn: func(result game.ShotResult) error {
+			resp := ShotResponse{
+				SessionID: req.SessionID,
+				Result:    result,
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			return json.NewEncoder(w).Encode(resp)
+		},
 	}
 
 	t.incomingShots <- shotEvent

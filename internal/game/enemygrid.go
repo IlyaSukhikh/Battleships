@@ -39,7 +39,7 @@ func NewEnemyGrid() *EnemyGrid {
 }
 
 func (g *EnemyGrid) Shot(p Point, result ShotResult) error {
-	if !g.isValidPoint(p) {
+	if !IsValidPoint(p) {
 		return ErrPointOutOfBounds
 	}
 
@@ -93,7 +93,7 @@ func (g *EnemyGrid) findConnectedShip(start Point) []Point {
 		current := Point{start.Row + dir.Row, start.Col + dir.Col}
 
 		// Walk in this direction while finding hits
-		for g.isValidPoint(current) &&
+		for IsValidPoint(current) &&
 			(g.Cells[current.Row][current.Col] == EnemyCellHit) {
 
 			shipPoints = append(shipPoints, current)
@@ -112,20 +112,14 @@ func (g *EnemyGrid) markShipAsSunk(points []Point) {
 }
 
 func (g *EnemyGrid) markAdjacentCells(shipPoints []Point) {
-	directions := []Point{
-		{-1, -1}, {-1, 0}, {-1, 1},
-		{0, -1} /*point*/, {0, 1},
-		{1, -1}, {1, 0}, {1, 1},
-	}
-
 	for _, shipPoint := range shipPoints {
-		for _, dir := range directions {
+		for _, dir := range DirectionsAll {
 			adjPoint := Point{
 				Row: shipPoint.Row + dir.Row,
 				Col: shipPoint.Col + dir.Col,
 			}
 
-			if !g.isValidPoint(adjPoint) {
+			if !IsValidPoint(adjPoint) {
 				continue
 			}
 
@@ -137,14 +131,14 @@ func (g *EnemyGrid) markAdjacentCells(shipPoints []Point) {
 }
 
 func (g *EnemyGrid) HasFired(p Point) bool {
-	if !g.isValidPoint(p) {
+	if !IsValidPoint(p) {
 		return false
 	}
 	return g.Cells[p.Row][p.Col] != EnemyCellUnknown
 }
 
 func (g *EnemyGrid) GetCell(p Point) (EnemyCell, error) {
-	if !g.isValidPoint(p) {
+	if !IsValidPoint(p) {
 		return EnemyCellUnknown, ErrPointOutOfBounds
 	}
 	return g.Cells[p.Row][p.Col], nil
@@ -154,6 +148,3 @@ func (g *EnemyGrid) CountSunkShips() int {
 	return len(g.DiscoveredShips)
 }
 
-func (g *EnemyGrid) isValidPoint(p Point) bool {
-	return p.Row >= 0 && p.Row < BoardSize && p.Col >= 0 && p.Col < BoardSize
-}

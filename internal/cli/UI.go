@@ -8,11 +8,11 @@ import (
 )
 
 type BoardBuilder struct {
-	io       *Cli
+	io       *InputReader
 	renderer Renderer
 }
 
-func NewBoardBuilder(io *Cli) BoardBuilder {
+func NewBoardBuilder(io *InputReader) BoardBuilder {
 	return BoardBuilder{io, NewRenderer(io)}
 }
 
@@ -200,7 +200,7 @@ func (builder *BoardBuilder) askForShip(index, fleetSize, shipSize int) (game.Po
 	return point, orientation, false, nil
 }
 
-func (io *Cli) GetShotCoordinate() (game.Point, error) {
+func (io *InputReader) GetShotCoordinate() (game.Point, error) {
 	input, err := io.GetInputWithPrompt("Enter coordinate to shoot: ")
 
 	if err != nil {

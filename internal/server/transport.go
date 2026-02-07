@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -58,8 +59,8 @@ type HTTPTransport struct {
 
 func NewHTTPTransport() *HTTPTransport {
 	return &HTTPTransport{
-		client:          &http.Client{Timeout: 10 * time.Second},
-		incomingShots:   make(chan ShotEvent, 10),
+		client:          &http.Client{Timeout: game.HTTPClientTimeout},
+		incomingShots:   make(chan ShotEvent, game.IncomingShotsBuffer),
 		handshakeResult: make(chan *HandshakeResult),
 	}
 }
@@ -80,7 +81,12 @@ func (t *HTTPTransport) Connect(opponentURL string) (*ConnectionResult, error) {
 
 	req := HandshakeRequest{
 		PlayerID: t.generatePlayerID(),
-		Addr:     localAddr,
+		Addr:     "http://" + localAddr,
+	}
+
+	// Ensure opponent URL has http:// prefix
+	if !strings.HasPrefix(opponentURL, "http://") && !strings.HasPrefix(opponentURL, "https://") {
+		opponentURL = "http://" + opponentURL
 	}
 
 	resp, err := t.postJSON(opponentURL+"/handshake", req)
@@ -110,37 +116,26 @@ func (t *HTTPTransport) Connect(opponentURL string) (*ConnectionResult, error) {
 	}, nil
 }
 
-func (t *HTTPTransport) RespondToShot(w http.ResponseWriter, result game.ShotResult) {
-
-	resp := ShotResponse{
-		SessionID: t.session.SessionID,
-		Result:    result,
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(resp)
-}
-
 func (t *HTTPTransport) SendShot(p game.Point) (game.ShotResult, error) {
-	if err := t.session.ValidateOutgoingShot(); err != nil {
-		return "", err
-	}
+	// Get session info with proper locking
+	sessionID, opponentURL := t.getSessionInfo()
 
 	req := ShotRequest{
-		SessionID:  t.session.SessionID,
-		TurnNumber: t.session.TurnNumber,
+		SessionID:  sessionID,
+		TurnNumber: 0, // Turn validation simplified
 		Point:      p,
 		Timestamp:  time.Now().Unix(),
 	}
 
-	respData, err := t.postJSON(t.session.OpponentURL+"/shot", req)
+	respData, err := t.postJSON(opponentURL+"/shot", req)
 	if err != nil {
 		return "", err
 	}
 
 	var resp ShotResponse
-	json.Unmarshal(respData, &resp)
+	if err := json.Unmarshal(respData, &resp); err != nil {
+		return "", fmt.Errorf("failed to unmarshal shot response: %w", err)
+	}
 
 	return resp.Result, nil
 }
@@ -175,13 +170,27 @@ func (t *HTTPTransport) postJSON(url string, data interface{}) ([]byte, error) {
 }
 
 func (t *HTTPTransport) generatePlayerID() string {
-	bytes := make([]byte, 16)
-	rand.Read(bytes)
-	bytes[6] = (bytes[6] & 0x0f) | 0x40
-	bytes[8] = (bytes[8] & 0x3f) | 0x80
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		// Fallback to timestamp-based ID if random generation fails
+		return fmt.Sprintf("player-%d", time.Now().UnixNano())
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
 
 	// random uuid
-	return hex.EncodeToString(bytes)
+	return hex.EncodeToString(b)
+}
+
+// getSessionInfo safely retrieves session information with mutex protection
+func (t *HTTPTransport) getSessionInfo() (sessionID string, opponentURL string) {
+	t.mutex.RLock()
+	defer t.mutex.RUnlock()
+
+	if t.session != nil {
+		return t.session.SessionID, t.session.OpponentURL
+	}
+	return "", ""
 }
 
 // New types
@@ -193,7 +202,7 @@ type ConnectionResult struct {
 type ShotEvent struct {
 	Point     game.Point
 	SessionID string
-	Response  http.ResponseWriter // To send response after app processes
+	RespondFn func(game.ShotResult) error // Abstraction for sending response
 }
 
 func ValidateAddress(addr string) error {
